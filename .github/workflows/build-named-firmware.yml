@@ -1,0 +1,85 @@
+name: Build named Komoro firmware
+run-name: Komoro firmware for ${{ inputs.keyboard_name || 'Komoro-CI' }}
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/build-named-firmware.yml
+  workflow_dispatch:
+    inputs:
+      keyboard_name:
+        description: Bluetooth name (1–16 UTF-8 bytes, e.g. Komoro-1)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: zmkfirmware/zmk-build-arm:stable
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Prepare Bluetooth name
+        env:
+          KEYBOARD_NAME: ${{ github.event_name == 'pull_request' && 'Komoro-CI' || inputs.keyboard_name }}
+        run: |
+          workspace=$(mktemp -d)
+          python3 - "$workspace/keyboard-name.conf" <<'PY'
+          import os
+          from pathlib import Path
+          import sys
+
+          name = os.environ["KEYBOARD_NAME"]
+          if not name.strip() or not name.isprintable() or len(name.encode("utf-8")) > 16:
+              sys.exit("Enter a Bluetooth name of 1–16 UTF-8 bytes using printable characters.")
+
+          escaped_name = name.replace("\\", "\\\\").replace('"', '\\"')
+          Path(sys.argv[1]).write_text(
+              f'CONFIG_ZMK_KEYBOARD_NAME="{escaped_name}"\n', encoding="utf-8"
+          )
+          PY
+          printf 'ZMK_WORKSPACE=%s\n' "$workspace" >> "$GITHUB_ENV"
+
+      - name: Set up ZMK
+        run: |
+          cd "$ZMK_WORKSPACE"
+          cp -R "$GITHUB_WORKSPACE/config" .
+          west init -l config
+          west update --fetch-opt=--filter=tree:0
+          west zephyr-export
+
+      - name: Build firmware
+        run: |
+          cd "$ZMK_WORKSPACE"
+          west build -s zmk/app -d build/keyboard -b seeeduino_xiao_ble \
+            -S 'input-trackball input-listener' -- \
+            -DSHIELD=kb_1 -DZMK_CONFIG="$PWD/config" \
+            -DZMK_EXTRA_MODULES="$GITHUB_WORKSPACE" \
+            -DEXTRA_CONF_FILE="$PWD/keyboard-name.conf"
+
+          # Check the effective Bluetooth name, including any Kconfig overrides.
+          expected_name=$(sed 's/^CONFIG_ZMK_KEYBOARD_NAME=/CONFIG_BT_DEVICE_NAME=/' keyboard-name.conf)
+          grep -Fx -- "$expected_name" build/keyboard/zephyr/.config
+
+          west build -s zmk/app -d build/reset -b seeeduino_xiao_ble -- \
+            -DSHIELD=settings_reset -DZMK_CONFIG="$PWD/config" \
+            -DZMK_EXTRA_MODULES="$GITHUB_WORKSPACE"
+
+          mkdir artifacts
+          cp build/keyboard/zephyr/zmk.uf2 artifacts/kb_1.uf2
+          cp build/reset/zephyr/zmk.uf2 artifacts/settings_reset.uf2
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: ${{ env.ZMK_WORKSPACE }}/artifacts/*.uf2
+          if-no-files-found: error

@@ -26,6 +26,16 @@ GitHub Actionsの成果物には次のUF2が含まれます。
 
 `build.yaml`を使用してGitHub ActionsまたはZMK CLIでビルドします。ZMK v0.3でのボードターゲットは`seeeduino_xiao_ble`、シールドは`kb_1`です。ZMKとPAW3222ドライバは、再現可能なビルドのため`config/west.yml`でタグまたはコミットSHAへ固定しています。
 
+### Bluetooth名を指定してビルドする
+
+ワークフローを実行するにはリポジトリへの書き込み権限が必要です。権限がない場合は、ファームウェアリポジトリをフォークし、フォーク先でActionsを有効にします。
+
+1. ファームウェアリポジトリの **Actions → Build named Komoro firmware → Run workflow** を開きます。
+2. `keyboard_name` に `Komoro-1` などの名前を入力して実行します。名前はUTF-8で16バイトまでです。複数台に別々の名前を付ける場合は、台数分実行します。
+3. 実行名でキーボード名を確認し、**Artifacts** の `firmware` をダウンロードします。展開した `kb_1.uf2` を、該当する本体の右側XIAOに書き込みます。
+
+書き込み後も以前の名前が出る場合は、その本体に `settings_reset.uf2` を書き込んでから、同じ実行で取得した `kb_1.uf2` を書き込み直します。リセットすると本体のペアリング情報とZMK Studioで保存した変更が消えます。iPadでは以前の登録を解除してから、新しい名前でペアリングしてください。
+
 ## PCBとの対応
 
 GPIO割り当ては[現行のKiCad回路図](https://github.com/beryu/torabo-tsuki-om)の右側XIAOから採っています。左右間は行・列・GNDを直接配線し、ZMKの無線分割機能は使用しません。D14/P0.09とD15/P0.10をNFCからGPIOへ切り替えています。
